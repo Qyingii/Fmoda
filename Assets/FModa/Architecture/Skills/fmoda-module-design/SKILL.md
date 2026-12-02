@@ -308,6 +308,19 @@ Manager 的硬性规则：
 
 模块只实现 `OnRemove()` 清理即可，没有 Unity `OnDestroy()` 等第二套生命周期入口。GF 的 `CreateModule / GetModule / RegisterModule` 会拒绝 MonoBehaviour 模块。
 
+#### 生命周期与内存归属
+
+| 对象 | 默认生命周期 | 规则 |
+|---|---|---|
+| Bond | 随 GF 常驻，不随 Flow 移除 | 默认无状态；不缓存 Flow、流程级 Module、UI、Render 或 GameObject，依赖在方法内获取 |
+| 全局 Module | 随 GF 常驻 | 用于跨流程状态、全局输入、网络连接等；任何普通 Flow 都不单方面移除 |
+| 流程级 Module | 由明确的作用域创建和移除 | 通常在拥有者的 `Enter / Exit` 成对管理；`OnRemove()` 清理事件、数据和外部资源 |
+
+- GF 每种类型只保留一个注册实例，反复 `GetModule / GetBond` 不会无限增加对象。常驻且有上限的注册表不是内存泄漏，不要仅为了释放空对象而增加销毁系统。
+- 真正需要关注的是不断增长的数据集合、未退订事件、已关闭 UI / 已销毁 Render 的引用，以及网络、文件和 Unity 资源。
+- 多个 Flow 共享同一流程级模块且没有明确拥有者时，将其明确提升为全局模块，或引入作用域式 `Acquire / Release`；不要按“最近没有调用”自动销毁，也不要让任意一个 Flow 单方面移除。
+- 常驻模块仍会收到 `OnUpdate / OnLateUpdate`。若空闲轮询产生 CPU 开销，应增加启用状态或调整作用域，而不是只关注内存。
+
 ### 第 5 步：通过 `DataManager` 自动注册数据中心
 
 `Assets/FModa/Architecture/Data/DataManager.cs`：
@@ -385,7 +398,8 @@ public class InventoryFlow : IFlow
 - **Bond 负责粘合**：可访问模块、Render、UI，封装多模块协作、模块间转换、实体生成并联动视图、id 注入和 UI 刷新等组合步骤。
 - **Flow 不直接操作视图细节**：一旦模块操作需要与 Render / UI 组合，就将这部分放进 Bond，由 Flow 按顺序调用。
 - `IFlow` 的 `Enter / Update / Exit` 是固定契约，必须全部实现；它们内部可以排列单模块操作和 Bond 步骤，自定义方法仍只允许用于流程切换。
-- `GF.GetBond<T>()` 在不存在时自动创建，同一具体类型重复获取会复用；`GF.CreateBond<T>()` 可显式创建。需要外部依赖的 Bond 仍应提供无参构造。
+- `GF.GetBond<T>()` 在不存在时自动创建，同一具体类型重复获取会复用；`GF.CreateBond<T>()` 可显式创建。Bond 随 GF 常驻，不随 Flow 移除，仍应提供无参构造。
+- Bond 默认无状态：不在字段或构造函数中缓存 Flow、流程级 Module、UI、Render 或 GameObject；这些依赖在方法内获取。`UnitBond.Unit` 是通过属性获取当前 `UnitManager` 的示例。
 - Bond 被多个流程复用时，事件订阅、模块初始化和清理必须成对且幂等，避免上一个流程残留订阅。
 - **流程切换是死规则**：只有 Flow 能调用 `GF.flow.SwitchFlow / SwitchSceneAndFlow / SwitchSceneAndFlowAsync`。Bond、Module、Render、UI 只能发事件或返回结果。
 - `SwitchFlow<T>(this, list)` 会先调用当前流程的 `Exit()`，再以 `Enter(this, list)` 进入新流程；跨场景切换会等待场景加载后延迟执行。

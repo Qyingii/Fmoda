@@ -69,6 +69,13 @@ GF           → Flow / Bond 注册表 / Module 注册表 / UI / Pool
 
 **“多个流程都要用”不意味着放进 PM。** 如果方法涉及模块、实体、Render 或 UI，应放 Bond；只有与这些概念完全无关的纯工具函数才放 PM。
 
+生命周期默认规则：
+
+- Bond 随 GF 常驻并保持无状态，不缓存 Flow、流程级 Module 或视图对象；依赖在方法内获取。
+- 全局 Module 随 GF 常驻，承载跨流程状态或服务，普通 Flow 不移除。
+- 流程级 Module 由明确的作用域成对创建和移除；共享但没有明确拥有者时，提升为全局模块或使用作用域引用计数，不按调用空闲时间自动销毁。
+- 常驻注册表有固定上限，不等于泄漏。清理重点是数据集合、事件订阅、视图引用和外部资源；常驻模块的空闲 `OnUpdate` 还可能产生 CPU 开销。
+
 ---
 
 ## 3. 概念 → 文件地图
@@ -217,6 +224,8 @@ GF           → Flow / Bond 注册表 / Module 注册表 / UI / Pool
 - Flow 同时协调多个模块：多模块粘合越界，迁入 Bond。
 - Flow 出现与流程切换无关的自定义转换、生成、刷新方法：上帝类信号，迁入 Bond。
 - Bond / Module / Render / UI 调用 `GF.flow.SwitchFlow`：违反死规则，改成事件或返回值，由 Flow 自己切换。
+- Bond 字段或构造函数缓存 Flow、流程级 Module、UI、Render 或 GameObject：永久 Bond 会持有过期对象；改为方法内按需获取。
+- 因为“很久没调用”而销毁模块：调用频率不代表所有权；明确全局 / 流程级作用域，必要时使用成对的 `Acquire / Release`。
 - PM 出现模块类型、`GF.GetModule`、`DataManager`、Render / UI、实体转换：不是纯工具，迁到 Module 或 Bond。
 - 模块 A 直接 `GF.GetModule<BManager>()`：耦合过紧，交给 Bond。
 - 模块继承 `MonoBehaviour` 或出现在场景组件中：改为普通 C# 类，并通过 GF 显式管理。

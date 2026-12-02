@@ -14,6 +14,10 @@ public class UIManager : MonoBehaviour
     [SerializeField] private float cleanupTime = 300f; // 清理时间
     [SerializeField] private float timer = 0f; // 计时器
 
+    // 兜底创建的 UIRoot(自动)；只创建一次，随 UIManager 一起销毁。
+    // 挂在同样 DontDestroyOnLoad 的 GF 之下，避免它成为游离的运行时场景根对象。
+    private GameObject autoRoot;
+
     private Dictionary<string, UIBase> Uis {
         get
         {
@@ -70,6 +74,13 @@ public class UIManager : MonoBehaviour
     void OnDestroy()
     {
         SceneManager.sceneLoaded -= ScanScene; // 注销场景加载事件
+
+        // 兜底根由我们创建，也必须由我们清理，避免关闭场景时残留。
+        if (autoRoot != null)
+        {
+            Destroy(autoRoot);
+            autoRoot = null;
+        }
     }
 
     /// <summary>
@@ -249,6 +260,14 @@ public class UIManager : MonoBehaviour
             return uiRoot;
         }
 
+        // 已经建过兜底根：直接复用，不再重复创建（重复创建会在切换 / 关闭场景时报「未清理」）
+        if (autoRoot != null)
+        {
+            if (!autoRoot.activeSelf) autoRoot.SetActive(true);
+            uiRoot = autoRoot.transform;
+            return uiRoot;
+        }
+
         //场景里连 UIRoot 都没有：自动建一个，保证界面至少能显示出来
         var go = new GameObject("UIRoot(自动)", typeof(RectTransform), typeof(Canvas),
             typeof(CanvasScaler), typeof(GraphicRaycaster), typeof(UIRoot));
@@ -262,7 +281,15 @@ public class UIManager : MonoBehaviour
         scaler.referenceResolution = new Vector2(1920f, 1080f);
         scaler.matchWidthOrHeight = 0.5f;
 
-        DontDestroyOnLoad(go);
+        // 挂到同样跨场景的 GF 之下，成为它的子对象而不是游离的运行时场景根。
+        // GF 销毁时会一并回收，避免 Unity 在关闭场景时报「Some objects were not cleaned up」。
+        // GF 不可用（极少数启动时序）时退回 DontDestroyOnLoad。
+        if (GF.Instance != null)
+            go.transform.SetParent(GF.Instance.transform, false);
+        else
+            DontDestroyOnLoad(go);
+
+        autoRoot = go;
         uiRoot = go.transform;
         Debug.LogWarning("[UIManager] 场景里没有可用的 UIRoot，已自动创建 UIRoot(自动) 承载界面");
         return uiRoot;

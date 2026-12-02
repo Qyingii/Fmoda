@@ -57,7 +57,8 @@ Render / UI → Bond          （需要复用的跨模块、跨层交互）
 ## Quick Rules（详细版见 Skills）
 
 - `GF.GetModule<ConcreteType>()`：业务接口不满足 `where T : class, IModule`，不能写 `GF.GetModule<IUnitManager>()`。
-- Bond 用 `GF.GetBond<ConcreteBond>()` 获取，不存在时自动创建并按具体类型复用；需要显式创建时用 `GF.CreateBond<T>()`。
+- Bond 用 `GF.GetBond<ConcreteBond>()` 获取，不存在时自动创建并按具体类型复用；需要显式创建时用 `GF.CreateBond<T>()`。Bond 随 GF 常驻并默认无状态，不缓存 Flow、流程级 Module 或视图对象。
+- 全局 Module 随 GF 常驻；流程级 Module 由明确的作用域成对创建和移除。不要按调用空闲时间自动销毁，常驻注册表有固定上限，不等于内存泄漏。
 - **Flow 可以直接创建、获取、调用和移除单个模块**。多模块协作，以及模块与 Render / UI 的组合交互必须封装进 Bond；Flow 不直接操作视图细节。
 - **流程切换代码只能在 Flow 中实现**。Bond / Module / Render / UI 只能发事件或返回结果，由 Flow 自己调用 `GF.flow.SwitchFlow` / `SwitchSceneAndFlow`。
 - **模块必须是普通 C# 类，不得继承 `MonoBehaviour`，也不得挂载到场景中**。通过 `GF.GetModule / CreateModule / RegisterModule` 显式管理；GF 不再扫描或自动注册场景模块，Unity 消息和场景表现由 Render 负责。

@@ -499,7 +499,7 @@ public class GF : MonoBehaviour
     #endregion
     #region 粘合剂管理
     /// <summary>
-    /// 所有已经注册的粘合剂
+    /// 所有已经注册的粘合剂。Bond 在 GF 生命周期内常驻并按类型复用，默认保持无状态。
     /// </summary>
     private static readonly Dictionary<Type, IBond> _bondMap = new Dictionary<Type, IBond>();
 
