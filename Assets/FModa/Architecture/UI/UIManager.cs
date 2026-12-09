@@ -228,6 +228,77 @@ public class UIManager : MonoBehaviour
     }
 
     /// <summary>
+    /// 获取已经打开的UI界面
+    /// </summary>
+    /// <param name="uiNameId">已打开的UI界面名称ID</param>
+    /// <param name="create">如果未找到，是否创建</param>
+    /// <param name="pos">位置</param>
+    /// <param name="quaternion">旋转</param>
+    /// <param name="parent">父对象</param>
+    /// <returns></returns>
+    public UIBase GetUI(string uiNameId,bool create=false,Vector3 pos=default,Quaternion quaternion=default,Transform parent = null)
+    {
+        foreach (var ui in Uis.Keys)
+        {
+            if (ui == uiNameId)
+            {
+                return Uis[ui];
+            }
+        }
+
+        if(create)
+        {
+            return CreateUI(SplitUIID(uiNameId),pos, quaternion,parent);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 获取已经打开的UI界面
+    /// </summary>
+    /// <param name="uiName">已打开的UI界面名称</param>
+    /// <param name="create">如果未找到，是否创建</param>
+    /// <param name="pos">位置</param>
+    /// <param name="quaternion">旋转</param>
+    /// <param name="parent">父对象</param>
+    /// <returns></returns>
+    public List<UIBase> GetUIs(string uiName,bool create=false,Vector3 pos=default,Quaternion quaternion=default,Transform parent = null)
+    {
+        var uiList = new List<UIBase>();
+        var destroyedIds = new List<string>();
+        bool hasType = false;
+        foreach (var pair in Uis)
+        {
+            // 场景对象销毁早于 sceneLoaded 清理；Unity 的 == null 能识别这种“伪空”引用。
+            // 不把它们返回给调用方，避免 is 类型匹配成功后访问 gameObject 抛 MissingReferenceException。
+            if (pair.Value == null)
+            {
+                destroyedIds.Add(pair.Key);
+                continue;
+            }
+
+            if (SplitUIID(pair.Key) == uiName)
+            {
+                uiList.Add(pair.Value);
+                hasType = true;
+            }
+        }
+        foreach (var id in destroyedIds) Uis.Remove(id);
+
+        if (!hasType && create)
+        {
+            var ui = CreateUI(uiName, pos, quaternion, parent);
+            if (ui != null)
+            {
+                uiList.Add(ui);
+            }
+        }
+
+        return uiList;
+    }
+
+    /// <summary>
     /// 取一个真正能显示 UI 的根节点。
     /// 序列化的 uiRoot 可能是被销毁/未配置/不在激活层级的对象：那样 UI 会被实例化到
     /// 没有 Canvas 的场景根上，界面「创建成功但看不见」。这里每次创建前重新校验，

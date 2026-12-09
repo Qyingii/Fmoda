@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using FModa.Bond;
 using FModa.Data;
 using FModa.GameObjectManager;
 using FModa.Pool;
 using FMode.Test;
+using Newtonsoft.Json;
 using UnityEngine;
 
 /// <summary>
@@ -145,6 +147,30 @@ public class GF : MonoBehaviour
         DispatchModuleQuit();
     }
 
+    #endregion
+    #region 配置管理
+    /// <summary>
+    /// 保存配置
+    /// </summary>
+    public static void SaveConfig()
+    {
+
+        string json = JsonConvert.SerializeObject(config, Formatting.Indented);
+        File.WriteAllText(Application.persistentDataPath + "/config.json", json);
+    }
+
+    /// <summary>
+    /// 加载配置
+    /// </summary>
+    public static void LoadConfig()
+    {
+        if (!File.Exists(Application.persistentDataPath + "/config.json"))
+        {
+            return;
+        }
+        string json = File.ReadAllText(Application.persistentDataPath + "/config.json");
+        config = JsonConvert.DeserializeObject<GameConfig>(json);
+    }
     #endregion
 
     #region 模块管理
