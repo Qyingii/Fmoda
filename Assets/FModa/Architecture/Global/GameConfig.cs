@@ -10,4 +10,11 @@ using UnityEngine;
 [Serializable]
 public class GameConfig : ScriptableObject
 {
+    [Header("场景切换过场")]
+    [Tooltip("切换场景时变黑动画的时长（秒）。")]
+    public float sceneFadeToBlackDuration = 0.5f;
+    [Tooltip("场景加载完成后变亮动画的时长（秒）。")]
+    public float sceneFadeFromBlackDuration = 0.5f;
+    [Tooltip("过场遮罩颜色，默认纯黑。")]
+    public Color sceneFadeColor = Color.black;
 }

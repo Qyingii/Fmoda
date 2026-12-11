@@ -202,7 +202,7 @@ GF.flow.StartFlow<ExampleFlow>();
 - 直接创建、获取、初始化、调用和移除单个模块；
 - 在 `Enter / Update / Exit` 中按顺序执行单模块操作并调用 Bond；
 - 订阅 Module 或 Bond 的流程相关事件，并在 `Exit()` 退订；
-- 在自定义切换处理方法中调用 `GF.flow.SwitchFlow` 或 `SwitchSceneAndFlow`；
+- 在自定义切换处理方法中调用 `GF.flow.SwitchFlow` 或 `SwitchSceneAndFlow`进行场景切换，自带过渡动画效果（动画脚本位于`Assets\FModa\Architecture\Flows\SceneTransition.cs`）；
 - 使用 `lastFlow` 和 `list` 决定后续步骤。
 
 ### Flow 不能做什么

@@ -40,6 +40,8 @@ public class GF : MonoBehaviour
     public static UIManager ui;//UI管理器
     public static PoolManager pool;//对象池管理器
     public static GameObjectManager sgo;//场景游戏对象管理器
+    public static FModa.SceneTransition transition;//场景切换黑屏过场
+
     public static SimulatedData test
     {
         get
@@ -91,6 +93,9 @@ public class GF : MonoBehaviour
         //获取场景游戏对象管理器
         sgo = GetComponent<GameObjectManager>();
         sgo.Init();
+
+        //场景切换黑幕：挂在 GF 下跨场景常驻
+        transition = FModa.SceneTransition.Create(transform);
 
         //测试模式
 #if !UNITY_EDITOR
