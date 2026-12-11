@@ -1,5 +1,10 @@
 using System.Collections.Generic;
 
+/// <summary>
+/// 流程契约。Flow 是最顶层，只有 GF 的 FlowManager 持有 CurrentFlow；
+/// 其他层不得持有 Flow 引用。Flow 只做顺序编排、事件绑定、调用模块/Bond 和流程切换，
+/// 不实现业务逻辑或组合逻辑。
+/// </summary>
 public interface IFlow
 {
 

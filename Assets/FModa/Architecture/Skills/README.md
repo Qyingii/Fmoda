@@ -2,6 +2,26 @@
 
 面向后续 AI / 新人的项目内 skill 包。目标是让接手者**先读懂架构，再按规则设计模块**，避免在视图层、数据中心和流程之间随意堆代码。
 
+## 分层定位（架构基线）
+
+```text
+GF（总调度层）—— 启动第一个流程，提供框架级注册、生命周期、对象池、UI 与场景对象入口
+└─ Flow（最顶层）—— 只有 GF 通过 FlowManager 持有；绑定事件、编排步骤、调用 Module / Bond、切换流程
+   ├─ Bond（粘合层）—— 模块之间、模块与 Render / UI 之间的组合逻辑
+   └─ Module（第二层）—— 业务规则与业务事件，只管理自己的数据中心
+Render / UI（第三层）—— 表现与输入转发，可以持有多个 Module / Bond
+DataCenter / Data（第一层，最底层）—— 只存状态，仅模块可访问
+```
+
+硬性约束：
+
+- **Flow 是最顶层**，除 GF 的 `FlowManager.CurrentFlow` 外，任何层都不得持有 Flow 引用；Flow 只做顺序编排、事件绑定和流程切换，不实现业务逻辑或组合逻辑。
+- **Module 是第二层**，不持有任何其他模块；除缓存自己的数据中心外保持无状态，不持有可变业务状态字段。缓存字段访问不到时必须重新获取。
+- **Bond 是粘合层**，负责模块之间、模块与 Render / UI 之间的组合；除缓存模块和其他 Bond 外保持无状态，缓存字段访问不到时重新获取。
+- **Bond 命名**为「相关模块名前两个字母 + Bond」：`ABBond` 只处理 A/B，`ABCBond` 可持有 `ABBond` 并复用其代码；命名冲突可自行调整。
+- **DataCenter / Data 是第一层（最底层）**，只允许模块访问；数据中心不持有其他数据中心，但数据可以持有其他数据的 id。
+- **Render / UI 是第三层**，可以持有多个模块和 Bond；不写业务规则、跨层组合逻辑，也不定义业务事件。
+
 ## 技能列表
 
 | Skill | 何时使用 | 核心内容 |
@@ -14,12 +34,12 @@
 
 | 要创建 / 修改的层 | 看哪里 |
 |---|---|
-| 数据层（`IData` + `DataCenter<T>`） | `fmoda-module-design` 第 1、2 步；注册在 `DataManager`（第 5 步） |
-| 模块层（接口 + Manager + 生命周期） | `fmoda-module-design` 第 3、4 步 |
-| Bond（模块间、模块与 Render / UI 间的可复用粘合） | `fmoda-module-design` 第 6 步；通过 `GF.GetBond<T>()` 获取 |
-| Flow（步骤编排、单模块管理、切换流程） | `fmoda-module-design` 第 6 步；`IFlow.Enter(IFlow lastFlow, List<object> list)` |
-| Render（场景表现、输入轮询） | `fmoda-view-ui` 第 1 节；场景对象/预制体走 `GF.sgo` |
-| UI（面板） | `fmoda-view-ui` 第 2 节；**必须继承 `UIBase`**，走 `GF.ui.OpenUI` |
+| 数据层（第一层，最底层；`IData` + `DataCenter<T>`） | `fmoda-module-design` 第 1、2 步；注册在 `DataManager`（第 5 步） |
+| 模块层（第二层；接口 + Manager + 生命周期） | `fmoda-module-design` 第 3、4 步 |
+| Bond（粘合层；模块间、模块与 Render / UI 间的可复用粘合） | `fmoda-module-design` 第 6 步；通过 `GF.GetBond<T>()` 获取 |
+| Flow（最顶层；步骤编排、单模块管理、切换流程） | `fmoda-module-design` 第 6 步；`IFlow.Enter(IFlow lastFlow, List<object> list)` |
+| Render（第三层；场景表现、输入轮询） | `fmoda-view-ui` 第 1 节；场景对象/预制体走 `GF.sgo` |
+| UI（第三层；面板） | `fmoda-view-ui` 第 2 节；**必须继承 `UIBase`**，走 `GF.ui.OpenUI` |
 | 对象池 | `fmoda-view-ui` 第 4 节；`Poolable` + `GF.Spawn / GF.Despawn` |
 
 ## 全局硬性约定（优先级高于其他规则）
@@ -66,7 +86,7 @@
 1. 不熟悉项目 → 先读 `fmoda-architecture`。
 2. 要加功能 → 读 `fmoda-module-design`，按六步落地。
 3. 要写表现层 → 读 `fmoda-view-ui`。
-4. 任何改动前 → 回到 `fmoda-architecture` 第 6 节做硬性检查。
+4. 任何改动前 → 回到 `fmoda-architecture` 第 7 节做硬性检查。
 
 ## 说明
 

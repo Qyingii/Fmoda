@@ -11,7 +11,8 @@ using Newtonsoft.Json;
 using UnityEngine;
 
 /// <summary>
-/// 全局数据,这里写一些全局可用的字段和方法
+/// 总调度层：全局单例，启动第一个 Flow，并提供模块 / Bond 注册、生命周期派发、
+/// 对象池、UI 与场景对象管理入口。
 /// </summary>
 [DefaultExecutionOrder(-1000)]
 public class GF : MonoBehaviour

@@ -13,23 +13,23 @@
 
 ```mermaid
 flowchart TD
-    G[GF] -->|启动| F[Flow]
-    F -->|直接调用| M[Module]
-    F -->|直接调用| R
-    F -.->|使用粘合剂间接调用模块和渲染/UI| X[Bond]
+    G[GF 总调度层] -->|启动| F[Flow 最顶层]
+    F -->|直接管理单个模块| M[Module 第二层]
+    F -.->|调用粘合步骤| X[Bond 粘合层]
     X -.->|组合调用| M
-    X -.->|组合调用| R[Render/UI]
-    R -->|直接调用| M
-    R -.->|使用粘合剂间接调用模块| X
-    M --> D[DataCenter]
-    D --> A[Data]
+    X -.->|组合调用| R[Render / UI 第三层]
+    R -->|自身显示与输入转发| M
+    R -.->|可复用的跨模块 / 跨层组合| X
+    M --> D[DataCenter 第一层]
+    D --> A[Data 第一层]
 ```
 
-- **GF 与 Flow**：GF 启动第一个流程，全局有且只有一个 `CurrentFlow`。
-- **Flow 与 Bond**：Flow 决定步骤顺序和流程切换，可以直接管理单个模块；多模块协作以及模块与 Render / UI 的组合交互由 Bond 实现。
-- **Bond 与其他层**：Bond 处理模块间及模块与 Render / UI 间的可复用交互，有权访问模块、渲染和 UI。
-- **Module 与 DataCenter**：只有模块可以直接访问数据中心，模块负责业务规则和业务事件。
-- **Render / UI**：自身输入和显示可以调用模块；涉及其他模块或其他视图的组合动作交给 Bond。
+- **层级定位**：GF 是总调度层；Flow 是最顶层，只有 GF 持有；Bond 是粘合层；Render / UI 是第三层；Module 是第二层；DataCenter / Data 是第一层（最底层）。
+- **GF 与 Flow**：GF 启动第一个流程，全局有且只有一个 `CurrentFlow`；除 GF 的 `FlowManager` 外，任何层都不能持有 Flow。
+- **Flow 与 Bond**：Flow 只做顺序编排、事件绑定、调用模块/Bond 和流程切换，不实现业务逻辑或组合逻辑；可以直接管理单个模块；多模块协作以及模块与 Render / UI 的组合交互由 Bond 实现。
+- **Bond 与其他层**：Bond 处理模块间及模块与 Render / UI 间的可复用交互，可以持有模块和其他 Bond；除缓存外保持无状态，缓存字段访问不到时重新获取。Bond 按「相关模块名前两个字母 + Bond」命名。
+- **Module 与 DataCenter**：Module 位于第二层，不持有任何其他模块；只管理自己的数据中心，除缓存数据中心外保持无状态。DataCenter / Data 位于第一层，只允许模块访问；数据中心不持有其他数据中心，但数据可以持有其他数据的 id。
+- **Render / UI**：位于第三层，可以持有多个模块和 Bond；自身输入和显示可以调用模块，涉及其他模块或其他视图的组合动作交给 Bond；不定义业务事件，也不写跨模块条件分支。
 - **PM**：只放与模块无关的纯静态工具方法，不是公共业务代码的收纳处。
 
 上层可以依赖下层，下层不能反向依赖上层。模块需要通知外部时使用事件；任何层都不能把流程切换实现塞进 Module、Bond、Render 或 UI，**切换流程的实现代码只能写在 Flow 中**。
@@ -42,11 +42,11 @@ flowchart TD
 
 ### GF（GameFramework）
 
-GF 是全局入口，负责：
+GF 是总调度层，负责：
 
 - 模块注册、获取、移除和生命周期派发；
 - Bond 创建、获取与按类型复用；
-- 逻辑帧、第一个 Flow、对象池、UI 和场景对象管理入口。
+- 启动第一个 Flow，并提供逻辑帧、对象池、UI 和场景对象管理入口。
 
 常用参数：
 
@@ -101,8 +101,17 @@ Bond 不负责：
 
 - 决定整个 Flow 的步骤顺序；
 - 实现 `GF.flow.SwitchFlow` 等流程切换；
+- 持有 Flow 引用或可变业务状态字段；
 - 替代 Module 内部单一领域的业务规则；
 - 存放与模块无关的数学或格式化工具，后者放 PM。
+
+### 命名
+
+Bond 命名为「相关模块名前两个字母 + Bond」：
+
+- 模块 A、B 的组合叫 `ABBond`，其代码只能与 A、B 相关。
+- 需要同时与 A、B、C 相关时新建 `ABCBond`；`ABCBond` 可以持有 `ABBond` 并复用其代码。
+- 命名冲突时可自行调整命名，不强制固定后缀，但要能从名字看出负责哪些模块。
 
 ### 获取与复用
 
@@ -114,8 +123,9 @@ var unitBond = GF.GetBond<UnitBond>();
 - `GF.CreateBond<T>()`：显式创建；已存在时返回已有实例并输出警告。
 - Bond 在 GF 的应用生命周期内常驻，不随 Flow 销毁；按类型固定复用一个实例不等于内存泄漏。
 - Bond 实现 `FModa.Bond.IBond`，具体类型按业务领域放在游戏侧 `Bond/` 目录。
-- Bond 默认保持无状态，应提供无参构造；不在字段或构造函数中缓存 Flow、流程级 Module、UI、Render 或 GameObject。
-- 上述依赖在方法内按需获取，避免持有已被移除的模块或已关闭的视图。公开事件的订阅者必须成对退订。
+- Bond 除缓存模块和其他 Bond 外保持无状态，应提供无参构造；不持有可变业务状态字段，不缓存 Flow、UI、Render 或 GameObject。
+- 可以缓存模块和其他 Bond，但缓存字段访问不到时必须重新获取，避免持有已被移除的模块或已关闭的视图。公开事件的订阅者必须成对退订。
+- Bond 向外暴露方法和事件，供 Flow、Render / UI 或其他 Bond 调用。
 
 ### 示例
 
@@ -134,7 +144,7 @@ Flow 只调用 `unitBond.SpawnUnit(...)`，不自己实现这些细节。
 
 ## 模块（Module）
 
-模块内部高内聚，使用独立命名空间，通过接口暴露业务能力。模块应能整体移动到另一个项目，而不引用其他业务模块或 `Assets/Example`。
+模块内部高内聚，使用独立命名空间，通过接口暴露业务能力。模块位于**第二层**，不持有任何其他模块；只管理自己的数据中心，除缓存数据中心外保持无状态，不持有可变业务状态字段。模块应能整体移动到另一个项目，而不引用其他业务模块或 `Assets/Example`。
 
 标准结构：
 
@@ -158,14 +168,15 @@ Modules/Network/
 - 订阅数据中心事件放在 `OnAwake`，不要放在 Unity 的 `Awake()`。
 - 使用命名方法订阅，并在 `OnRemove()` 成对退订。
 - 模块没有 Unity 生命周期消息；不要在模块中依赖 `Awake / Start / Update / OnDestroy`。
-- 模块不直接引用其他模块的具体实现，跨模块协作交给 Bond。
+- 模块不持有任何其他模块（具体实现或接口），跨模块协作交给 Bond。
+- 模块位于第二层，除缓存自己的数据中心外保持无状态，不持有可变业务状态字段；可以缓存数据中心，但缓存字段访问不到时必须重新获取。
 - 只涉及一个模块时，Flow 可以直接调用模块的 `Init()`；初始化同时组合多个模块或 Render / UI 时，由 Bond 调用。
 
 ### 启动与清理
 
-模块由实际使用者通过 `GF.GetModule<ConcreteManager>()` 获取，不存在时自动创建；需要显式创建时使用 `GF.CreateModule<T>()`，已有普通 C# 实例可通过 `GF.RegisterModule(instance)` 注册。GF 不再扫描场景或自动注册模块组件。
+模块由 Flow、Bond 或 Render / UI 通过 `GF.GetModule<ConcreteManager>()` 获取，不存在时自动创建；需要显式创建时使用 `GF.CreateModule<T>()`，已有普通 C# 实例可通过 `GF.RegisterModule(instance)` 注册。GF 不再扫描场景或自动注册模块组件。
 
-单模块的准备和清理由 Flow 或其他实际使用者直接处理；涉及多个模块或模块与 Render / UI 的组合准备和清理时，应封装在 Bond 的 `Prepare / Cleanup` 等步骤中。模块按用途明确分为两种生命周期：
+单模块的准备和清理由 Flow、Bond 等实际使用者直接处理；涉及多个模块或模块与 Render / UI 的组合准备和清理时，应封装在 Bond 的 `Prepare / Cleanup` 等步骤中。模块按用途明确分为两种生命周期：
 
 - **全局模块**：承载跨流程状态或长期服务，例如多语言、输入、随机数和网络连接。随 GF 常驻，普通 Flow 不得单方面移除。
 - **流程级模块**：只服务于明确的流程或场景，由拥有者成对创建和移除；`OnRemove()` 负责清理事件、数据和外部资源。`UnitManager` 是当前的流程级示例。
@@ -199,6 +210,8 @@ GF.flow.StartFlow<ExampleFlow>();
 
 ### Flow 能做什么
 
+- 作为最顶层，只被 GF 的 `FlowManager` 持有；
+- 绑定流程相关事件，按顺序编排步骤并调用模块 / Bond；
 - 直接创建、获取、初始化、调用和移除单个模块；
 - 在 `Enter / Update / Exit` 中按顺序执行单模块操作并调用 Bond；
 - 订阅 Module 或 Bond 的流程相关事件，并在 `Exit()` 退订；
@@ -207,6 +220,8 @@ GF.flow.StartFlow<ExampleFlow>();
 
 ### Flow 不能做什么
 
+- 不能被其他层持有；除 GF 的 `FlowManager` 外，任何层都不得保存 Flow 引用；
+- 不实现业务逻辑或组合逻辑，只做顺序编排、事件绑定和流程切换；
 - 不在 Flow 中协调多个模块，或将模块操作与 Render / UI 组合；
 - 不直接操作 Render、UI 或 `GF.sgo`；
 - 不实现卡牌与单位转换、实体生成并联动视图、跨模块数据交换、UI 刷新等粘合逻辑；
@@ -246,22 +261,25 @@ public class TestFlow : IFlow
 
 ### 数据结构
 
-- 实现 `IData`，只描述状态。
-- 不放 MonoBehaviour、业务判断、模块调用或事件转发。
+- 数据位于第一层（最底层），继承 `IData` 并实现 `Clone()`，只描述状态。
+- 不放 MonoBehaviour、业务判断、模块调用或事件转发；不持有其他数据中心。
+- 需要跨数据引用时只保存其他数据的 id，不直接持有另一个数据中心。
 - 参考 `Assets/Example/Scripts/Modules/Unit/Data/UnitData.cs`。
 
 ### 数据中心
 
 - 继承 `DataCenter<T>`，用于保存和管理指定类型的数据。
+- 位于第一层（最底层），只允许模块访问；Render / UI / Bond / Flow 都不得直接访问。
+- 不持有其他数据中心，但可以保存其他数据的 id；导入时在 `RemapImportedReferences` 中修复引用。
 - 基类提供增删改查、合成 id、`HasId` 等能力，子类只补语义方法。
 - 当前基类没有 `OnDataAdded / OnDataRemoved / OnCleared` 事件；需要通知时在具体数据中心或模块中显式定义。
 - 查询优先使用 `TryGetData`；展示合成 id 的本地序号时使用 `ToLocalId(id)`。
 
 ### 数据管理器
 
-所有数据中心都在 `Assets/FModa/Architecture/Data/DataManager.cs` 注册。模块每次通过 `DataManager.X` 属性访问，不要缓存到字段，因为 `PreWarm()` 和存档导入都会替换实例。
+所有数据中心都在 `Assets/FModa/Architecture/Data/DataManager.cs` 注册。模块通过 `DataManager.X` 属性访问自己的数据中心；可以缓存该引用，但缓存字段访问不到时必须重新获取，因为 `PreWarm()` 和存档导入都会替换实例；不要缓存 `DataManager` 本身。
 
-Render / UI 不得直接访问 `DataManager`；Bond 也不直接读写数据中心，而是通过模块完成数据和视图的组合。
+Render / UI 不得直接访问 `DataManager`；Bond / Flow 也不直接读写数据中心，而是通过模块完成数据和视图的组合。数据中心只允许模块访问。
 
 ### 数据中心存档
 
@@ -317,9 +335,11 @@ var append = DataManager.ImportFromFile(path, new DataImportOptions
 
 ## 渲染器（Render）
 
-- 负责动画、Transform、输入轮询等表现，不直接修改数据。
+- 位于第三层，负责动画、Transform、输入轮询等表现，不直接修改数据。
 - 普通 Render 继承 `MonoBehaviour`，可以每帧 `Update`。
-- 自身输入和查询可以调用模块；跨模块或跨层组合调用 Bond。
+- 可以持有多个模块和 Bond；自身输入和查询可以调用模块，跨模块或跨层组合调用 Bond。
+- 不定义业务事件；表现层事件（动画结束、按钮点击）通过调用 Module / Bond 方法传递，或只用编辑器绑定的 UnityEvent。
+- 单个方法内可以顺序调用多个 Module / Bond，但不得根据 A 的返回结果决定是否调用 B，也不写跨模块条件分支。
 - 场景对象和预制体通过 `GF.sgo` 获取，不使用 `GameObject.Find / FindObjectOfType`。
 - 参考 `Assets/Example/Scripts/Renders/Unit/Units.cs`。
 
@@ -344,10 +364,13 @@ var append = DataManager.ImportFromFile(path, new DataImportOptions
 ## UI
 
 - UI 面板必须继承 `UIBase`，不能直接继承 `MonoBehaviour`。
-- 预制体放在 `Assets/Resources/UI/`，通过 `GF.ui.OpenUI("预制体名")` 打开。
-- 不手动 `Instantiate`、注册或 `AddComponent<UIBase>`。
+- 位于第三层，可以持有多个模块和 Bond。
+- 所有 UI 要么直接放在场景中，要么作为预制体放在 `Assets/Resources/UI/`，统一通过 `GF.ui.OpenUI` 打开；子 UI 用 `UIBase.OpenSubUI`。
+- 不手动 `Instantiate`、注册或 `AddComponent<UIBase>`；所有字段在编辑器中手动绑定。
+- 不要用单例或 static 静态化自己；需要获取已打开的 UI 时用 `GF.ui.GetUI` / `GetUIs`，独立 UI 除外。
 - `OnBind / OnUnbind` 成对订阅和退订；`OnRefresh` 用于初始同步。
 - 自身按钮和显示可以调用模块；跨模块、跨视图组合调用 Bond。
+- 不定义业务事件；表现层事件通过调用 Module / Bond 方法或 UnityEvent 传递。单个方法内可以顺序调用多个 Module / Bond，但不得根据 A 的返回结果决定是否调用 B。
 - 关闭的 UI 会进入复用列表，超过清理时间才销毁。
 - 参考 `Assets/Example/Scripts/UI/UnitHpPanel.cs`。
 
@@ -413,6 +436,8 @@ public class TestManager : IModule
 public class TestData : IData
 {
     public float moveSpeed;
+
+    public override IData Clone() => new TestData { moveSpeed = moveSpeed };
 }
 
 public class TestDataCenter : DataCenter<TestData>

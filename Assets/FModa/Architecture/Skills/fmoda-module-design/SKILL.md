@@ -5,14 +5,15 @@ description: 在 FModa/ECMVC Unity 项目中新增或修改模块、Bond 或 Flo
 
 # 模块、Bond 与 Flow 设计规范
 
-模块是本项目的基本业务单元。一个模块必须满足：
+模块是本项目的基本业务单元，位于**第二层**。一个模块必须满足：
 
 - 内部高内聚，**整体复制到另一个项目不会因为引用本项目的其他模块而报错**；
-- 对外只通过接口暴露能力；
-- 只有模块可以直接访问数据中心；
+- 对外只通过接口暴露能力，不持有任何其他模块（具体实现或接口）；
+- 只管理自己的数据中心；只有模块可以直接访问数据中心；
+- 除缓存自己的数据中心外保持无状态，不持有可变业务状态字段；缓存字段访问不到时重新获取；
 - 生命周期由 `IModule` 定义，由 GF 派发，不依赖 Unity 消息顺序。
 
-Bond 和 Flow 不是模块的替代品：Flow 负责步骤编排、单个模块的创建、初始化、调用和清理，并在自己内部实现流程切换；Bond 负责模块与其他模块、Render、UI 的可复用粘合。
+Bond 和 Flow 不是模块的替代品：Flow 位于**最顶层**，只有 GF 持有，负责步骤编排、单个模块的创建/初始化/调用/清理，并在自己内部实现流程切换；Bond 位于**粘合层**，负责模块与其他模块、Render、UI 的可复用粘合，向外暴露方法和事件。数据中心和数据位于**第一层（最底层）**，只允许模块访问；Render / UI 位于**第三层**，只做表现和输入转发。
 
 ---
 
@@ -22,17 +23,19 @@ Bond 和 Flow 不是模块的替代品：Flow 负责步骤编排、单个模块�
 
 | 你的需求 | 归属 |
 |---|---|
-| 有运行时状态，并且有规则决定状态怎么变 | **模块 + 数据中心**（先确认没有同类内置模块） |
+| 有运行时状态，并且有规则决定状态怎么变 | **模块（第二层）+ 数据中心（第一层）**（先确认没有同类内置模块） |
 | 只是静态配置、数值表、只读资源、常量 | **只放 `Global/GameConfig.cs`**，通过 `GF.config` 读取；每个字段注释用途 |
 | 与模块无关的纯算法、纯格式化、无状态计算 | **只放 `Global/PM.cs`**；不得访问 Module、DataCenter、Bond、Flow、Render、UI |
 | 会被两个及以上模块/视图使用的枚举 | **只放 `Global/GameEnum.cs`**（`FModa.Enum`） |
-| 只是一段特效、动画、跟随 | Render；场景对象 / 预制体走 `GF.sgo` |
-| 只是面板显示和按钮 | UI：继承 `UIBase`，预制体放 `Resources/UI`，用 `GF.ui.OpenUI` |
-| 创建、获取、初始化、调用或清理单个模块 | **Flow** 或模块的实际使用者；不涉及其他模块和视图时无需 Bond |
-| 协调两个模块、转换模块数据、组合模块与 Render / UI | **Bond**，供所有流程复用 |
+| 只是一段特效、动画、跟随 | Render（第三层）；场景对象 / 预制体走 `GF.sgo` |
+| 只是面板显示和按钮 | UI（第三层）：继承 `UIBase`，预制体放 `Resources/UI`，用 `GF.ui.OpenUI` |
+| 创建、获取、初始化、调用或清理单个模块 | 创建 / 初始化 / 清理：**Flow（最顶层）或 Bond**；Render / UI 只获取和调用；不涉及其他模块和视图时无需 Bond |
+| 协调两个模块、转换模块数据、组合模块与 Render / UI | **Bond（粘合层）**，供所有流程复用；按模块前缀命名 |
 | 按顺序执行单模块操作和几个已经封装好的 Bond 步骤 | **Flow**；不在 Flow 内实现多模块或跨视图粘合的细节 |
 | 切换流程 | **只能在 Flow 中实现**；其他层通过事件或返回值提出请求 |
 | 需要拥有独立状态和业务规则，并被多个流程复用 | **模块**；如果只是复用跨层动作，则用 Bond，不要新造模块 |
+
+> 层级基线：Flow 最顶层（只有 GF 持有）→ Bond 粘合层 → Module 第二层 → DataCenter/Data 第一层（最底层）；Render / UI 第三层。模块不持有其他模块，只缓存自己的数据中心；Bond 可以缓存模块和其他 Bond，但都要做失效重取。
 
 模块的最小判据：**它拥有或管理一份需要跨场景/跨视图共享的状态，并且这份状态的变化需要被广播。** 两者都不满足，就不要造模块。
 
@@ -68,6 +71,12 @@ Assets/FModa/Modules/Inventory/
 | 命名空间 | `FModa.<Domain>` | `FModa.InputSystem`、`FModa.Net`、`FModa.Modding` |
 | 事件 | `On<SomethingChanged>` | `OnHpChanged`、`OnFlowEnd` |
 
+Bond 命名：
+
+- 命名为「相关模块名前两个字母 + Bond」：模块 A、B 的组合叫 `ABBond`，其代码只能与 A、B 相关。
+- 需要同时与 A、B、C 相关时新建 `ABCBond`；`ABCBond` 可以持有 `ABBond` 并复用其代码，而不是把 C 的逻辑塞进 `ABBond`。
+- 命名冲突时可自行调整命名，不强制固定后缀；但必须能从名字看出它负责哪些模块。
+
 规则：
 
 - **一个模块一个命名空间**，所有类都放进去。示例里的 `Conquer.Unit` 是游戏侧命名空间，可以照这个形式换成自己的项目名。
@@ -96,6 +105,16 @@ namespace FModa.Inventory
         public long ownerId;
         public int capacity = 20;
         public List<ItemStack> items = new();
+
+        public override IData Clone()
+        {
+            return new InventoryData
+            {
+                ownerId = ownerId,
+                capacity = capacity,
+                items = new List<ItemStack>(items), // 元素是可变引用时改为逐项深拷贝
+            };
+        }
     }
 
     [Serializable]
@@ -110,8 +129,10 @@ namespace FModa.Inventory
 要求：
 
 - 只放字段/简单属性，**不要放 MonoBehaviour、不要查表、不要发事件、不要写业务判断**。
+- 数据位于第一层（最底层），不持有其他数据中心、模块或视图。
+- 数据可以保存其他数据的 id（`long`），需要跨数据引用时只存 id，不直接持有另一个数据中心。
 - 需要 Inspector 序列化或网络传输时加 `[Serializable]`。
-- 实现 `IData` 标记接口。
+- 继承 `IData` 标记基类，并实现 `Clone()`。
 - 数据里可以放集合，但集合的增删改由数据中心/模块负责。
 
 ### 第 2 步：定义数据中心（`DataCenter<T>`）
@@ -162,6 +183,8 @@ namespace FModa.Inventory
 要求：
 
 - 继承 `DataCenter<T>`，同时实现标记接口 `IDataCenter`。
+- 数据中心位于第一层（最底层），**只允许模块访问**；Render / UI / Bond / Flow 都不得直接访问数据中心。
+- 数据中心不持有其他数据中心；需要引用其他条目时只保存其 id，导入时在 `RemapImportedReferences` 中修复。
 - **不要重写一套字典**；基类已提供 `datas`、`id`、`AddData / GetData / UpdateData / RemoveData / Clear / HasId / HasData / GetId`。
 - 子类只补语义方法（`SetCapacity`、`TryAddItem`），并负责在需要时广播 **typed 事件**。
 - `GetData` 返回的是**引用**，直接改字段不会触发任何事件。要通知，就在语义方法里改完再 `Invoke`。
@@ -233,7 +256,7 @@ namespace FModa.Inventory
         public Type InterfaceType => typeof(IInventoryManager);
         public int Priority => 5; // 数字越小越先执行
 
-        // 每次用属性取，绝不缓存到字段：DataManager.PreWarm 会替换实例
+        // 推荐每次用属性取；如改成缓存字段，必须做失效重取：DataManager.PreWarm 会替换实例
         private InventoryDataCenter Data => DataManager.Inventory;
 
         public event Action<long, int> OnCapacityChanged;
@@ -298,13 +321,14 @@ Manager 的硬性规则：
 1. **生命周期方法必须 `public`，销毁钩子是 `OnRemove()`**。`IModule` 的方法是 `OnAwake / OnStart / OnUpdate / OnLateUpdate / OnRemove / OnApplicationQuit`，不是 `OnDestroy`。写成 `void OnDestroy()`（或 private）不会实现 `IModule.OnRemove`，接口又有空默认实现，编译器不报错，方法永远不会被 GF 调用。
 2. **订阅放在 `OnAwake`**。`OnAwake` 由 GF 在显式注册时主动调用，不依赖 Unity 消息顺序。
 3. **用命名方法订阅，不要用 lambda**。lambda 每次求值都是新委托，退订时 `-=` 匹配不上。
-4. **模块只访问自己的数据中心**。通过 `DataManager.X` 属性获取，不要缓存实例。
-5. **模块逻辑走 `OnUpdate` / `OnLateUpdate`**，默认 0.1s 逻辑帧；不要使用 Unity 的 `Update()` 做业务逻辑。Render 才允许每帧。
-6. **模块不直接引用其他模块的具体类**。跨模块协作交给 Bond；确实需要依赖时，依赖接口并由 Bond 注入或组合。
-7. **对外只暴露业务事件**。DataCenter 的事件在模块里转发，视图不要直接订阅 DataCenter。
-8. **可移植性**：模块内不要 `using` 其他模块的命名空间，不要引用 `Assets/Example`。
-9. **所有自动创建的模块必须有无参构造**：`GF.CreateModule<T>()` / `GF.GetModule<T>()` 的自动创建路径依赖 `new()` 或 `Type.GetConstructor(Type.EmptyTypes)`。需要外部依赖时，通过 `Init(...)` 注入，不要在构造函数里访问 GF。
-10. **日志走 `GF.Log / GF.LogWarning / GF.LogError`**：它们受 `GF.debugMode` 控制，发布版可以整体关闭；不要直接 `Debug.Log`。
+4. **模块只访问自己的数据中心**。通过 `DataManager.X` 属性按需获取；允许缓存该数据中心，但必须做失效重取（判空，或与 `DataManager.Get<T>()` 的当前实例比较；失效则重新获取），且不要缓存 `DataManager` 本身。
+5. **模块不持有任何其他模块**（具体实现或接口）。跨模块协作交给 Bond；模块内不要 `using` 其他模块的命名空间。
+6. **模块在第二层，除缓存数据中心外保持无状态**。不持有可变业务状态字段；业务状态放对应数据中心，模块只提供方法和事件。
+7. **模块逻辑走 `OnUpdate` / `OnLateUpdate`**，默认 0.1s 逻辑帧；不要使用 Unity 的 `Update()` 做业务逻辑。Render 才允许每帧。
+8. **对外只暴露业务事件**。DataCenter 的事件在模块里转发，视图不要直接订阅 DataCenter。
+9. **可移植性**：模块内不要 `using` 其他模块的命名空间，不要引用 `Assets/Example`。
+10. **所有自动创建的模块必须有无参构造**：`GF.CreateModule<T>()` / `GF.GetModule<T>()` 的自动创建路径依赖 `new()` 或 `Type.GetConstructor(Type.EmptyTypes)`。需要外部参数时，通过 `Init(...)` 注入；不要注入其他模块，也不要在构造函数里访问 GF。
+11. **日志走 `GF.Log / GF.LogWarning / GF.LogError`**：它们受 `GF.debugMode` 控制，发布版可以整体关闭；不要直接 `Debug.Log`。
 
 模块只实现 `OnRemove()` 清理即可，没有 Unity `OnDestroy()` 等第二套生命周期入口。GF 的 `CreateModule / GetModule / RegisterModule` 会拒绝 MonoBehaviour 模块。
 
@@ -312,9 +336,12 @@ Manager 的硬性规则：
 
 | 对象 | 默认生命周期 | 规则 |
 |---|---|---|
-| Bond | 随 GF 常驻，不随 Flow 移除 | 默认无状态；不缓存 Flow、流程级 Module、UI、Render 或 GameObject，依赖在方法内获取 |
+| Bond | 随 GF 常驻，不随 Flow 移除 | 除缓存模块和其他 Bond 外无状态；缓存字段失效时重新获取；不缓存 Flow、UI、Render 或 GameObject |
 | 全局 Module | 随 GF 常驻 | 用于跨流程状态、全局输入、网络连接等；任何普通 Flow 都不单方面移除 |
 | 流程级 Module | 由明确的作用域创建和移除 | 通常在拥有者的 `Enter / Exit` 成对管理；`OnRemove()` 清理事件、数据和外部资源 |
+
+- Module 位于第二层，除缓存自己的数据中心外保持无状态，不持有可变业务状态字段；不持有任何其他模块。
+- Bond 位于粘合层，可以持有多个模块和其他 Bond，但都要做失效重取；不持有 Flow 引用或可变业务状态字段。
 
 - GF 每种类型只保留一个注册实例，反复 `GetModule / GetBond` 不会无限增加对象。常驻且有上限的注册表不是内存泄漏，不要仅为了释放空对象而增加销毁系统。
 - 真正需要关注的是不断增长的数据集合、未退订事件、已关闭 UI / 已销毁 Render 的引用，以及网络、文件和 Unity 资源。
@@ -399,7 +426,9 @@ public class InventoryFlow : IFlow
 - **Flow 不直接操作视图细节**：一旦模块操作需要与 Render / UI 组合，就将这部分放进 Bond，由 Flow 按顺序调用。
 - `IFlow` 的 `Enter / Update / Exit` 是固定契约，必须全部实现；它们内部可以排列单模块操作和 Bond 步骤，自定义方法仍只允许用于流程切换。
 - `GF.GetBond<T>()` 在不存在时自动创建，同一具体类型重复获取会复用；`GF.CreateBond<T>()` 可显式创建。Bond 随 GF 常驻，不随 Flow 移除，仍应提供无参构造。
-- Bond 默认无状态：不在字段或构造函数中缓存 Flow、流程级 Module、UI、Render 或 GameObject；这些依赖在方法内获取。`UnitBond.Unit` 是通过属性获取当前 `UnitManager` 的示例。
+- Bond 命名按「相关模块名前两个字母 + Bond」：`ABBond` 只处理 A/B，`ABCBond` 可持有 `ABBond` 并复用其代码；命名冲突可自行调整。
+- Bond 除缓存模块和其他 Bond 外保持无状态：不持有可变业务状态字段；可以缓存模块和其他 Bond，但缓存字段访问不到时必须重新获取（例如用 `GF.GetModule<T>()` / `GF.GetBond<T>()` 校验当前实例）。不得缓存 Flow、UI、Render 或 GameObject。`UnitBond.Unit` 是通过属性获取当前 `UnitManager` 的示例。
+- Flow 是最顶层，只有 GF 的 `FlowManager` 持有 `CurrentFlow`；Bond / Module / Render / UI 不得持有 Flow 引用。
 - Bond 被多个流程复用时，事件订阅、模块初始化和清理必须成对且幂等，避免上一个流程残留订阅。
 - **流程切换是死规则**：只有 Flow 能调用 `GF.flow.SwitchFlow / SwitchSceneAndFlow / SwitchSceneAndFlowAsync`。Bond、Module、Render、UI 只能发事件或返回结果。
 - `SwitchFlow<T>(this, list)` 会先调用当前流程的 `Exit()`，再以 `Enter(this, list)` 进入新流程；跨场景切换会等待场景加载后延迟执行。
@@ -412,9 +441,9 @@ public class InventoryFlow : IFlow
 
 | 方式 | 存储 key | 生命周期 | 适用场景 |
 |---|---|---|---|
-| `GF.CreateModule<T>()` | `module.InterfaceType` | 自动创建普通 C# 实例并触发 | Flow 的单模块管理、Bond 的跨层步骤或其他实际使用者显式创建 |
+| `GF.CreateModule<T>()` | `module.InterfaceType` | 自动创建普通 C# 实例并触发 | Flow 的单模块管理、Bond 的跨层步骤等显式创建 |
 | `GF.RegisterModule<T>(instance)` | `typeof(T)` | 触发 | 注册已有普通 C# 实例；注意 key 与 Create / Get 路径不同 |
-| `GF.GetModule<T>()` | 通过「具体类型 → 接口」反查 | 不存在时自动创建普通 C# 实例 | Flow / Module / Bond / Render / UI 按职责获取 |
+| `GF.GetModule<T>()` | 通过「具体类型 → 接口」反查 | 不存在时自动创建普通 C# 实例 | Flow / Bond / Render / UI 按职责获取；Module 不获取其他模块 |
 | `GF.RemoveModule<T>()` | 通过反查 | 触发 `IModule.OnRemove()` | Flow 的单模块清理、Bond 封装的组合清理或全局服务清理 |
 | `GF.ClearAllModules()` | 全部 | 逆序触发 `IModule.OnRemove()` | 框架级清理 |
 | 退出播放 / GF 销毁 | 全部 | `DispatchModuleDestroy()` 逆序触发 `IModule.OnRemove()` | 自动 |
@@ -448,10 +477,11 @@ public class InventoryFlow : IFlow
 
 ## 生命周期
 - 由 GF 显式创建 / 注册、Flow 的单模块管理，还是由哪个 Bond 步骤执行跨层准备和清理
-- 依赖哪个数据中心；不得依赖其他业务模块
+- 依赖哪个数据中心；不持有其他模块；除缓存数据中心外保持无状态
 
 ## Bond / Flow 接入
 - 哪些单模块操作由 Flow 直接处理，哪些多模块或跨层动作由哪个 Bond 封装
+- Bond 是否按「相关模块名前两个字母 + Bond」命名；`ABCBond` 是否通过持有 `ABBond` 复用代码
 - Flow 只排列单模块操作和 Bond 步骤，不复制模块内部规则或跨层粘合细节
 
 ## 使用示例
@@ -471,7 +501,7 @@ public class InventoryFlow : IFlow
 
 - [ ] 目录结构符合 `<Domain>Manager.cs` / `Interface/` / `Data/` / `Doc/`
 - [ ] 所有类在同一个命名空间，没有新增全局命名空间类型
-- [ ] 数据类只含数据，实现 `IData`
+- [ ] 数据类只含数据，继承 `IData` 并实现 `Clone()`
 - [ ] DataCenter 继承 `DataCenter<T>`，没有重复实现字典
 - [ ] 数据中心有公共无参构造，并通过 `DataManager.Get<T>()` 自动注册
 - [ ] 对外查询用 `TryGetData`，id 失效时不继续操作
@@ -486,11 +516,16 @@ public class InventoryFlow : IFlow
 - [ ] 静态数据只加在 `GameConfig.cs`，每个字段注释了用途
 - [ ] PM 中只有与 Module、DataCenter、Bond、Flow、Render、UI 无关的纯静态工具方法
 - [ ] 公用枚举只加在 `GameEnum.cs`
-- [ ] 模块内只通过 `DataManager.X` 属性访问数据中心，没有缓存
-- [ ] 模块不引用其他模块的具体类，跨模块动作由 Bond 完成
+- [ ] 模块内只通过 `DataManager.X` 访问自己的数据中心；如缓存引用，已做失效重取
+- [ ] 模块不持有任何其他模块（具体实现或接口），跨模块动作由 Bond 完成
 - [ ] Bond 封装了模块间和模块与 Render / UI 间的组合逻辑，且没有实现流程切换
 - [ ] Flow 只包含步骤编排、单模块管理、Bond 调用和流程切换，没有多模块协作或 Render / UI 细节
+- [ ] Flow 是最顶层，只有 GF 的 `FlowManager` 持有；Bond / Module / Render / UI 没有持有 Flow 引用
 - [ ] Flow 的自定义方法只用于流程切换，事件在 `Exit()` 成对退订
+- [ ] 模块除缓存自己的数据中心外保持无状态，没有可变业务状态字段；缓存字段访问不到时会重新获取
+- [ ] 数据中心位于第一层，只被模块访问；没有持有其他数据中心，跨数据引用只保存 id
+- [ ] Bond 按「相关模块名前两个字母 + Bond」命名，`ABBond` 没有混入第三个模块的逻辑
+- [ ] Bond 除缓存模块和其他 Bond 外保持无状态，缓存字段失效时会重新获取
 - [ ] 模块通过 `CreateModule / GetModule / RegisterModule` 显式管理，没有依赖场景自动扫描
 - [ ] `Doc/README.md` 已写，成员名与代码一致
 - [ ] Unity 编译通过，Play 后模块只注册一次、生命周期日志正常
@@ -512,12 +547,17 @@ public class InventoryFlow : IFlow
 | 把 `OnDestroy()` 当成 `IModule` 销毁钩子 | GF 的清理不会执行 | 写 `public void OnRemove()` |
 | 在 Unity `Awake` 里订阅数据中心 | 时序未定义 | 移到 `OnAwake` |
 | lambda 订阅但不保存委托 | 无法退订 | 命名方法 + 成对 `-=` |
-| 缓存 `DataManager.X` | `PreWarm` 替换实例后引用失效 | 每次用属性取 |
+| 缓存 `DataManager.X` 后不做失效重取 | `PreWarm` 替换实例后引用失效 | 判空后重新获取；更推荐每次用属性取 |
 | 直接返回内部 `Dictionary` | 调用方绕过事件改数据 | 返回拷贝、只读视图或查询方法 |
 | 手动分配或缓存数据中心 Code | 自动注册顺序变化后跨中心串号 | 通过 `Get<T>()` 注册；Code 仅作当前运行时句柄 |
 | 视图和 Bond 重复 `Register` | 一个实体两条数据 | 只保留 Bond 一个注册写入者；静态场景兜底也复用 Bond |
 | 把 id 当小整数解析/硬编码 | 合成 id 生效后逻辑失效 | id 当不透明句柄，展示用 `ToLocalId` |
-| 模块直接 `GF.GetModule<OtherManager>()` | 模块耦合，无法单独搬运 | 交给 Bond 组合 |
+| 模块直接 `GF.GetModule<OtherManager>()` 或持有其他模块接口 | 模块耦合，无法单独搬运 | 模块不持有任何其他模块，交给 Bond 组合 |
+| 模块 / Bond 持有可变业务状态字段 | 状态拥有者分裂，难以复用 | 业务状态放数据中心；Module 只缓存数据中心，Bond 只缓存模块和其他 Bond |
+| 模块缓存数据中心后不做失效重取 | `PreWarm()` / 导入替换实例后引用失效 | 判空后重新从 `DataManager` 获取 |
+| Bond 命名与职责不符（`ABBond` 里写 C 的逻辑） | 无法判断 Bond 的边界，复用混乱 | 按模块前缀命名；A/B/C 同时参与时新建 `ABCBond` |
+| 其他层持有 Flow 引用 | 违反最顶层约束，流程生命周期失控 | 只有 GF 的 `FlowManager` 持有 `CurrentFlow` |
+| 数据中心持有其他数据中心 | 底层互相依赖，导入和搬运困难 | 只保存其他数据的 id，不引用其他中心 |
 | 用 Unity `Update()` 跑模块逻辑 | 绕开逻辑帧 | `OnUpdate` |
 | 在框架 `Architecture/` 写具体业务 Bond | 框架层被业务污染 | 业务 Bond 放游戏侧 `Bond/` 目录 |
 | 数据中心里写业务规则 | 数据和逻辑耦合 | 规则放模块 |

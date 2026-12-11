@@ -33,27 +33,36 @@ description: FModa/ECMVC 项目的强制规则入口。在阅读、设计、修�
 6. 视图是否绕过了模块，直接访问 `DataManager`？
 7. 流程切换实现是否只存在于 Flow？
 8. 视图入口是否正确：UI 继承 `UIBase` 并走 `GF.ui.OpenUI`；场景对象 / 预制体走 `GF.sgo`？
+9. Flow 是否只有 GF 的 `FlowManager` 持有？Module 是否没有持有任何其他模块？
+10. Module 是否除缓存自己的数据中心外无状态？Bond 是否按「相关模块名前两个字母 + Bond」命名，且除缓存模块和其他 Bond 外无状态？
+11. Render / UI 是否没有定义业务事件、没有根据 A 的返回结果决定调用 B？UI 是否没有用单例或 static 静态化自己？
 
 任何一条答不上来，继续读，不要堆代码。
 
 ## 硬性禁止
 
 - 视图（Render / UI）直接访问 `DataManager`
-- 模块直接引用其他模块的具体实现
+- 模块直接引用其他模块的具体实现或持有其他模块
+- 模块持有可变业务状态字段（除缓存自己的数据中心外，模块应保持无状态）
 - 模块继承 `MonoBehaviour` 或挂载到场景（模块只能是普通 C# 类，由 GF 显式管理）
+- 其他层持有 Flow 引用（Flow 是最顶层，只有 GF 的 `FlowManager` 持有）
 - 在 Flow 中实现多模块协作或模块与 Render / UI 间的粘合逻辑（交给 Bond；Flow 可以直接管理单个模块）
 - 在 Bond / Module / Render / UI 中实现流程切换（只能在 Flow 中实现）
+- Bond 不按「相关模块名前两个字母 + Bond」命名，或 `ABBond` 中混入第三个模块的逻辑
+- Bond 持有可变业务状态字段或 Flow 引用（除缓存模块和其他 Bond 外应保持无状态）
 - 在 PM 中放与模块、数据中心、流程、Bond 或视图相关的方法（PM 只放纯静态工具方法）
 - 把 `IModule` 生命周期方法写成 private
 - 把 `IModule` 的销毁钩子写成 `OnDestroy`（接口方法是 `OnRemove`）
 - 在 Unity `Awake` 里订阅模块事件
-- 把 `DataManager.X` 缓存到字段
+- 缓存数据中心后不做失效重取（`DataManager.PreWarm()` 会替换实例）
 - 订阅 `DataCenter<T>` 当前并不存在的 `OnDataAdded / OnDataRemoved / OnCleared`
 - 新建静态数据类 / 常量类 / `ScriptableObject` 配置类（静态数据只放 `Global/GameConfig.cs`，并注释用途）
 - 新建 `Utils` / `Helper` / `Common` / `Extensions` 等静态工具类（纯静态工具方法只放 `Global/PM.cs`）
 - 在模块里重复定义跨模块枚举（公用枚举只放 `Global/GameEnum.cs`）
 - 没检查 `Assets/FModa/Modules` 就新建同职责模块（重复造轮子）
 - UI 面板直接继承 `MonoBehaviour`（必须继承 `UIBase`，预制体放 `Resources/UI`，通过 `GF.ui.OpenUI` 打开）
+- UI 用单例或 static 静态化自己（用 `GF.ui.GetUI / GetUIs`；独立 UI 除外）
+- Render / UI 定义业务事件，或根据 A 的返回结果决定是否调用 B，或写跨模块条件分支
 - 手动 `Instantiate` UI、手动 `Register` 或 `AddComponent<UIBase>` 绕过 `UIManager`
 - 用 `GameObject.Find` / `FindObjectOfType` 找场景对象（用 `Sgo`/`ISGO` + `GF.sgo`）
 

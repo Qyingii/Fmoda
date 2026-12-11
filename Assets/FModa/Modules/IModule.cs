@@ -3,6 +3,10 @@ using System;
 /// <summary>
 /// 模块标记接口 —— 模块实现此接口并声明 <see cref="InterfaceType"/>，
 /// 即可用 <c>GF.CreateModule&lt;T&gt;()</c> 一键注册，无需手动指定接口类型。
+///
+/// 模块位于第二层：只管理自己的数据中心，不持有任何其他模块；
+/// 除缓存自己的数据中心外保持无状态，不持有可变业务状态字段。
+/// 缓存的字段访问不到时必须重新获取。
 /// </summary>
 public interface IModule
 {

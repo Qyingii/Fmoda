@@ -5,7 +5,7 @@ description: 在 FModa/ECMVC Unity 项目中编写渲染器（Render）、UI 或
 
 # 渲染器 / UI / 对象池设计规范
 
-视图层（Render、UI）负责**显示模块状态、转发用户输入和实现表现**。它不做业务判断，不直接读写数据中心，也不承担可复用的跨模块、跨层组合逻辑。
+视图层（Render、UI）位于**第三层**，负责**显示模块状态、转发用户输入和实现表现**。它可以持有多个模块和 Bond，订阅和调用它们的方法与事件，但不做业务判断、不定义业务事件、不直接读写数据中心，也不承担可复用的跨模块、跨层组合逻辑。
 
 ```text
 自身输入 → Render/UI → Module（做决定） → DataCenter（存状态）
@@ -18,6 +18,8 @@ description: 在 FModa/ECMVC Unity 项目中编写渲染器（Render）、UI 或
 - 视图自身的一次查询、移动、扣血等输入转发可以直接调用模块。
 - 卡牌变单位、生成实体并注册数据、注入视图 id、联动另一个面板等组合动作放 Bond。
 - 视图可以通过事件或 `GF.GetBond<T>()` 提出跨层动作请求，但不能直接访问 `DataManager`。
+- **视图不定义业务事件**。表现层事件（动画结束、按钮点击）通过调用 Module / Bond 方法传递，或只用编辑器绑定的 UnityEvent。
+- 单个方法内可以顺序调用多个 Module / Bond，但每次调用只做「传入输入、取回输出或触发动作」；不得根据 A 的返回结果决定是否调用 B，不得在 Render / UI 内写跨模块条件分支。
 - **切换流程只能在 Flow 中实现**。视图和 Bond 只发事件或返回结果，不能调用 `GF.flow.SwitchFlow`。
 
 ---
@@ -44,15 +46,16 @@ description: 在 FModa/ECMVC Unity 项目中编写渲染器（Render）、UI 或
 
 ## 1. 渲染器（Render）
 
-渲染器是普通的 `MonoBehaviour`，每帧 `Update`，不走模块的逻辑帧 Tick。它负责动画、Transform、输入轮询这类「表现层」工作。
+渲染器位于**第三层**，是普通的 `MonoBehaviour`，每帧 `Update`，不走模块的逻辑帧 Tick。它可以持有多个模块和 Bond 引用，但只负责动画、Transform、输入轮询这类「表现层」工作。
 
 ### 创建一个 Render 的步骤
 
 1. 新建普通 `MonoBehaviour`（**不要**继承 `UIBase`，UI 才用 `UIBase`）。
 2. 需要模块：在 `Start()` 或真正使用前 `GF.GetModule<具体类型>()`；只调用模块方法，不碰 `DataCenter`。
-3. 需要场景对象 / 预制体：走 `GF.sgo`（见下一节），不要 `GameObject.Find` / `FindObjectOfType`。
-4. 需要频繁生成 / 回收：继承 `Poolable`，用 `GF.Spawn / GF.Despawn`。
-5. 每帧表现放 `Update`；事件订阅用 `OnEnable / OnDisable` 成对。
+3. 需要跨模块或跨层组合：通过 `GF.GetBond<具体类型>()` 调用 Bond，不在 Render 内自己组合多个模块。
+4. 需要场景对象 / 预制体：走 `GF.sgo`（见下一节），不要 `GameObject.Find` / `FindObjectOfType`。
+5. 需要频繁生成 / 回收：继承 `Poolable`，用 `GF.Spawn / GF.Despawn`。
+6. 每帧表现放 `Update`；事件订阅用 `OnEnable / OnDisable` 成对。
 
 ### 获取场景对象和预制体（`GF.sgo`）
 
@@ -144,6 +147,9 @@ public class Units : MonoBehaviour
 ### 规则
 
 - **只获取模块，不在视图显式创建模块。** 自身业务调用使用 `GF.GetModule<UnitManager>()`；不要在 Render / UI 里 `CreateModule`。
+- **Render 位于第三层，可以持有多个模块和 Bond 引用。** 但每次调用只做「传入输入、取回输出或触发动作」，不写业务规则。
+- **不定义业务事件。** 表现层事件（动画结束、按钮点击）通过调用 Module / Bond 方法传递，或只用编辑器绑定的 UnityEvent。
+- **不写跨模块条件分支。** 单个方法内可以顺序调用多个 Module / Bond，但不得根据 A 的返回结果决定是否调用 B。
 - **跨层组合交给 Bond。** 数据注册、对象生成、id 注入、其他视图刷新组成一个动作时，由 Bond 的 `SpawnUnit` 之类方法统一完成，Flow 只调用它。
 - **数据注册优先由 Bond 负责。** Bond 调用模块 `Register` 成功后，通过 `BindUnit(id)` 注入视图；同一份数据不能有两个写入者。
 - **静态场景单位的兜底也走 Bond。** 示例 `Units.cs` 在 `unitId == -1` 时调用 `UnitBond.CreateUnitData()`，不要重新在视图里复制一套注册逻辑。
@@ -188,12 +194,16 @@ private void HandleUnitRemoved(long id)
 
 ### 创建一个 UI 的步骤
 
+UI 位于**第三层**，可以持有多个模块和 Bond 引用；所有字段在编辑器中手动绑定。所有 UI 要么直接放在场景中，要么作为预制体放在 `Assets/Resources/UI/`，统一由 `UIManager` 的 `OpenUI` 打开；子 UI 用 `UIBase.OpenSubUI`。
+
 1. 预制体根节点挂一个**继承 `UIBase`** 的脚本；预制体放 `Assets/Resources/UI/`，文件名就是 `OpenUI` 用的名字（如 `Resources/UI/UnitHpPanel.prefab` 对应 `OpenUI("UnitHpPanel")`）。
 2. 实现 `OnBind()` / `OnUnbind()`（必须）；需要初始同步就重写 `OnRefresh()`，需要复位状态就重写 `ResetUI()`。
 3. 打开：`GF.ui.OpenUI("UnitHpPanel")`；关闭：面板内调 `Close()`，外部调 `GF.ui.CloseUI(id)`。
 4. 不要手动 `Instantiate`、不要手动 `Register`、不要自己 `AddComponent<UIBase>`；实例化、id 分配、复用、延迟销毁都由 `UIManager` 负责。
 5. 不希望被 `UIManager` 管理时设置 `independence = true`，并自行管理生命周期。
 6. 预制体必须真正带 `UIBase` 子类组件；`UIManager.CreateUI` 用 `TryGetComponent<UIBase>` 校验，缺失会报错并返回 `null`。
+7. **不要用单例或 static 静态化自己**；需要获取已打开的 UI 时用 `GF.ui.GetUI` / `GetUIs`。独立 UI 不受此条控制。
+8. **不定义业务事件**；表现层事件（动画结束、按钮点击）通过调用 Module / Bond 方法传递，或只用编辑器绑定的 UnityEvent。单个方法内可以顺序调用多个 Module / Bond，但不得根据 A 的返回结果决定是否调用 B，也不得写跨模块条件分支。
 
 > 推荐做法：UI 只负责显示和转发输入；按钮点击调用模块方法，不直接改数据。
 
@@ -278,10 +288,13 @@ protected override void OnUnbind()
 ### 不要做的事
 
 - **不要让 UI 直接继承 `MonoBehaviour`。** 必须继承 `UIBase`，否则 `UIManager` 找不到组件，`OpenUI` 报错返回 `null`，也没有 `OnBind / OnUnbind / OnRefresh` 生命周期。
+- **不要用单例或 static 静态化 UI。** 需要获取已打开的 UI 时用 `GF.ui.GetUI` / `GetUIs`；独立 UI 除外。
 - 不要在 UI 里 `DataManager.XXX`。视图与数据之间必须有模块这一层。
 - 不要在 UI 里 `new` 模块或 `CreateModule`。
 - 不要手动 `Instantiate` UI、手动 `Register` 或 `AddComponent<UIBase>` 绕过 `UIManager`。
 - 不要在 UI 里写业务规则，例如「血量小于 0 就删除数据」；这属于模块。
+- 不要定义业务事件。表现层事件通过调用 Module / Bond 方法或编辑器绑定的 UnityEvent 传递。
+- 不要在单个方法里根据 A 模块的返回结果决定是否调用 B 模块；跨模块条件分支应放进 Bond。
 - 不要在 `Update` 里轮询业务状态。示例 `UnitHpPanel.Update` 只用于输入转发；更推荐用按钮或输入模块的事件订阅。
 - 不要用 `GameObject.Find` / `FindObjectOfType` 找场景对象；用 `Sgo` + `GF.sgo`。
 
@@ -307,6 +320,7 @@ GF.ui.CloseUI(ui.id);                    // 关闭
 - `CloseUI` 不会立刻销毁：UI 进入 `uiCloses`，超过 `cleanupTime`（默认 300s）才真正 `Destroy`。因此**关闭后不要继续持有引用**，也不要假设它已经销毁。
 - UI 的 `id` 形如 `BlankPanel_1`，由 `UIManager` 分配；不要手改。
 - `UIBase.Start()` 只在 `id` 不含 `_` 时向 `UIManager` 注册。动态创建的 UI 已经由 `CreateUI` 赋过带 `_` 的 id，所以不会重复注册；场景里直接摆的 UI 才会在 `Start` 自动注册。
+- 获取已打开的 UI 用 `GF.ui.GetUI(id)` 或 `GetUIs(name)`；不要给 UI 加单例或 static 入口。
 - `independence = true` 的 UI 不通过 `UIManager` 注册和关闭，由调用方自己管理生命周期。
 
 ### 子 UI
@@ -408,6 +422,9 @@ public class PoolUnit : Poolable
 | 错误 | 现象 | 正确做法 |
 |---|---|---|
 | **UI 脚本直接继承 `MonoBehaviour`** | `UIManager` 报「该UI没有UIBase组件」，`OpenUI` 返回 `null`，面板不受管理 | 必须继承 `UIBase`，通过 `GF.ui.OpenUI` 打开 |
+| UI 用单例 / static 暴露自己 | 多实例、复用和关闭时状态错乱，绕过 `UIManager` | 用 `GF.ui.GetUI` / `GetUIs`；独立 UI 除外 |
+| Render / UI 定义业务事件 | 业务事件散落在视图层，模块无法统一广播 | 业务事件放 Module / Bond；视图通过方法调用或 UnityEvent 传递表现事件 |
+| Render / UI 根据 A 的返回结果决定是否调用 B | 视图层承担了 Bond 的组合逻辑 | 把跨模块条件分支放进 Bond，视图只按顺序调用 |
 | 手动 `Instantiate` UI / 自己 `Register` | 不在 `UIManager` 的打开/关闭/复用体系内 | 统一走 `GF.ui.OpenUI` |
 | 用 `GameObject.Find` / `FindObjectOfType` 找场景对象 | 改名、复制、失活、换场景后查找失效 | 给对象挂 `Sgo`，用 `GF.sgo.gameObjects["SgoId"]` |
 | 场景对象没挂 `Sgo` / `SgoId` 重复 | `GF.sgo` 取不到，或被同名对象覆盖 | 挂 `Sgo`，`SgoId` 场景内唯一 |
@@ -432,6 +449,9 @@ public class PoolUnit : Poolable
 **Render**
 
 - [ ] 继承 `MonoBehaviour`（不是 `UIBase`），每帧表现逻辑在 `Update`，业务规则不在 Render
+- [ ] 位于第三层，可以持有多个模块和 Bond 引用，但没有在视图里创建模块
+- [ ] 没有定义业务事件；表现层事件通过 Module / Bond 方法或 UnityEvent 传递
+- [ ] 单个方法内没有根据 A 的返回结果决定是否调用 B，也没有跨模块条件分支
 - [ ] 模块用具体类型获取：`GF.GetModule<XxxManager>()`
 - [ ] 场景对象 / 预制体走 `GF.sgo`；场景对象已挂 `Sgo`/`ISGO` 且 `SgoId` 唯一
 - [ ] 没有用 `GameObject.Find` / `FindObjectOfType` 做场景装配
@@ -443,6 +463,11 @@ public class PoolUnit : Poolable
 **UI**
 
 - [ ] **继承 `UIBase`（不是 `MonoBehaviour`）**，实现 `OnBind` / `OnUnbind`，按需重写 `OnRefresh`
+- [ ] 位于第三层，可以持有多个模块和 Bond 引用
+- [ ] 没有用单例或 static 静态化自己；获取已打开 UI 用 `GF.ui.GetUI` / `GetUIs`（独立 UI 除外）
+- [ ] 所有字段在编辑器中手动绑定
+- [ ] 没有定义业务事件；表现层事件通过 Module / Bond 方法或 UnityEvent 传递
+- [ ] 单个方法内没有根据 A 的返回结果决定是否调用 B，也没有跨模块条件分支
 - [ ] 预制体在 `Assets/Resources/UI/`，通过 `GF.ui.OpenUI("PrefabName")` 打开
 - [ ] 没有手动 `Instantiate`、手动 `Register` 或 `AddComponent<UIBase>`
 - [ ] 按钮监听成对增删，使用命名方法
