@@ -370,7 +370,7 @@ namespace FModa.Multilingual
                 if (!Directory.Exists(CustomLanguageDirectory))
                     return;
 
-                foreach (var file in Directory.GetFiles(CustomLanguageDirectory, "*.json"))
+                foreach (var file in Directory.GetFiles(CustomLanguageDirectory, "*.json",SearchOption.AllDirectories))
                 {
                     string json;
                     try
