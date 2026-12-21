@@ -66,10 +66,7 @@ namespace FModa.Multilingual
         // 每次用属性取，绝不缓存：DataManager.PreWarm() 会整体替换实例。
         private MultilingualDataCenter Data => DataManager.Get<MultilingualDataCenter>();
 
-        public MultilingualManager()
-        {
-            EnsureInitialized();
-        }
+        public void Init() => EnsureInitialized();
 
         public void OnRemove()
         {
@@ -144,7 +141,7 @@ namespace FModa.Multilingual
             }
             catch (FormatException e)
             {
-                Debug.LogWarning($"[Multilingual] 文本格式化失败 key={key}: {e.Message}");
+                GF.LogWarning($"[Multilingual] 文本格式化失败 key={key}: {e.Message}");
                 return text;
             }
         }
@@ -171,7 +168,7 @@ namespace FModa.Multilingual
             var normalized = NormalizeCode(code);
             if (string.IsNullOrEmpty(normalized))
             {
-                Debug.LogWarning("[Multilingual] AddLanguage 失败：code 为空");
+                GF.LogWarning("[Multilingual] AddLanguage 失败：code 为空");
                 return false;
             }
 
@@ -202,7 +199,7 @@ namespace FModa.Multilingual
 
             var stored = Data.GetByCode(normalized);
             if (persist && !PersistLanguage(stored))
-                Debug.LogWarning($"[Multilingual] 语种 {normalized} 已在本次运行生效，但持久化失败");
+                GF.LogWarning($"[Multilingual] 语种 {normalized} 已在本次运行生效，但持久化失败");
 
             // 没有任何可用语种时（例如空项目首次接入），把新语种设为当前语种。
             if (string.IsNullOrEmpty(_currentLanguageCode))
@@ -219,7 +216,7 @@ namespace FModa.Multilingual
 
             if (!TryParseLanguageJson(json, null, out var data, out var error))
             {
-                Debug.LogWarning($"[Multilingual] AddLanguageFromJson 失败：{error}");
+                GF.LogWarning($"[Multilingual] AddLanguageFromJson 失败：{error}");
                 return false;
             }
 
@@ -234,7 +231,7 @@ namespace FModa.Multilingual
 
             var stored = Data.GetByCode(data.code);
             if (persist && !PersistLanguage(stored))
-                Debug.LogWarning($"[Multilingual] 语种 {data.code} 已在本次运行生效，但持久化失败");
+                GF.LogWarning($"[Multilingual] 语种 {data.code} 已在本次运行生效，但持久化失败");
 
             if (string.IsNullOrEmpty(_currentLanguageCode))
                 SetLanguageInternal(data.code, save: false, notify: false);
@@ -252,13 +249,13 @@ namespace FModa.Multilingual
             var data = Data.GetByCode(normalized);
             if (data == null)
             {
-                Debug.LogWarning($"[Multilingual] RemoveLanguage 失败：找不到语种 {code}");
+                GF.LogWarning($"[Multilingual] RemoveLanguage 失败：找不到语种 {code}");
                 return false;
             }
 
             if (Data.GetAllLanguages().Count <= 1)
             {
-                Debug.LogWarning("[Multilingual] 不能移除最后一个可用语种");
+                GF.LogWarning("[Multilingual] 不能移除最后一个可用语种");
                 return false;
             }
 
@@ -316,8 +313,8 @@ namespace FModa.Multilingual
             var all = Data.GetAllLanguages();
             if (all.Count == 0)
             {
-                Debug.LogError(
-                    "[Multilingual] 没有任何语言包。请把 en.json 等文件放到 " +
+                GF.LogError(
+                    "[Multilingual] 没有任何语言包。请把 en.*.json 等语言包文件放到 " +
                     "Resources/Multilingual 下，或调用 AddLanguageFromJson 添加。");
                 return;
             }
@@ -345,6 +342,10 @@ namespace FModa.Multilingual
         private void LoadBuiltinLanguages()
         {
             var assets = Resources.LoadAll<TextAsset>(BuiltinResourcesFolder);
+            // 同一语种可拆成多个分类文件（zh-CN.cards.json / zh-CN.keywords.json …），
+            // 按 code 合并；这里按文件名排序，保证同 key 的覆盖顺序稳定。
+            Array.Sort(assets, (a, b) => string.CompareOrdinal(a != null ? a.name : string.Empty,
+                b != null ? b.name : string.Empty));
             foreach (var asset in assets)
             {
                 if (asset == null)
@@ -352,7 +353,7 @@ namespace FModa.Multilingual
 
                 if (!TryParseLanguageJson(asset.text, asset.name, out var data, out var error))
                 {
-                    Debug.LogWarning($"[Multilingual] 内置语言包解析失败 {asset.name}: {error}");
+                    GF.LogWarning($"[Multilingual] 内置语言包解析失败 {asset.name}: {error}");
                     continue;
                 }
 
@@ -378,14 +379,14 @@ namespace FModa.Multilingual
                     }
                     catch (Exception e)
                     {
-                        Debug.LogWarning($"[Multilingual] 读取自定义语言包失败 {file}: {e.Message}");
+                        GF.LogWarning($"[Multilingual] 读取自定义语言包失败 {file}: {e.Message}");
                         continue;
                     }
 
                     var fallbackCode = Path.GetFileNameWithoutExtension(file);
                     if (!TryParseLanguageJson(json, fallbackCode, out var data, out var error))
                     {
-                        Debug.LogWarning($"[Multilingual] 自定义语言包解析失败 {file}: {error}");
+                        GF.LogWarning($"[Multilingual] 自定义语言包解析失败 {file}: {error}");
                         continue;
                     }
 
@@ -401,7 +402,7 @@ namespace FModa.Multilingual
             }
             catch (Exception e)
             {
-                Debug.LogWarning($"[Multilingual] 扫描自定义语言包失败: {e.Message}");
+                GF.LogWarning($"[Multilingual] 扫描自定义语言包失败: {e.Message}");
             }
         }
 
@@ -435,7 +436,7 @@ namespace FModa.Multilingual
             var resolved = ResolveLanguage(code);
             if (resolved == null)
             {
-                Debug.LogWarning($"[Multilingual] 语种不存在或不可用: {code}");
+                GF.LogWarning($"[Multilingual] 语种不存在或不可用: {code}");
                 return false;
             }
 
@@ -606,7 +607,7 @@ namespace FModa.Multilingual
         private void WarnMissingKeyOnce(string key)
         {
             if (_warnedMissingKeys.Add(key))
-                Debug.LogWarning($"[Multilingual] 缺少文本 key: {key}");
+                GF.LogWarning($"[Multilingual] 缺少文本 key: {key}");
         }
 
         // ------------------------------------------------------------------
@@ -721,7 +722,7 @@ namespace FModa.Multilingual
             }
             catch (Exception e)
             {
-                Debug.LogError($"[Multilingual] 保存语言包失败 {data.code}: {e}");
+                GF.LogError($"[Multilingual] 保存语言包失败 {data.code}: {e}");
                 return false;
             }
         }
@@ -736,7 +737,7 @@ namespace FModa.Multilingual
             }
             catch (Exception e)
             {
-                Debug.LogWarning($"[Multilingual] 删除自定义语言包失败 {code}: {e.Message}");
+                GF.LogWarning($"[Multilingual] 删除自定义语言包失败 {code}: {e.Message}");
             }
         }
     }
